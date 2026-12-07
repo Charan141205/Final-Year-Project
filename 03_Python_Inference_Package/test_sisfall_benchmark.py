@@ -234,18 +234,23 @@ def run_benchmark(dataset_root: Path):
     print("="*60)
 
     # Save summary dataframe
+    out_dir = Path(__file__).resolve().parent.parent / "04_Integrated_Pipeline_Output"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cat_out = out_dir / "sisfall_category_performance.csv"
+    subj_out = out_dir / "sisfall_subject_performance.csv"
+
     cat_df = pd.DataFrame([
         {"Category": k, "Type": v["type"], "Trials": v["total"], "Correct": v["correct"], "Accuracy": v["correct"]/v["total"]}
         for k, v in sorted(category_results.items())
     ])
-    cat_df.to_csv("sisfall_category_performance.csv", index=False)
+    cat_df.to_csv(cat_out, index=False)
 
     subj_df = pd.DataFrame([
         {"Subject": k, "Group": "Elderly (SE)" if v["is_elderly"] else "Young (SA)", "Trials": v["total"], "Correct": v["correct"], "Accuracy": v["correct"]/v["total"]}
         for k, v in sorted(subject_results.items())
     ])
-    subj_df.to_csv("sisfall_subject_performance.csv", index=False)
-    print("\nDetailed breakdown exported to sisfall_category_performance.csv and sisfall_subject_performance.csv")
+    subj_df.to_csv(subj_out, index=False)
+    print(f"\nDetailed breakdown exported to {cat_out} and {subj_out}")
 
 
 if __name__ == "__main__":

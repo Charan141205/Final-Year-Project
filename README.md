@@ -93,26 +93,39 @@ The system was developed and validated using the **CAPPIMU Public Benchmark Data
 ├── 01_Training_Data_and_Analysis/                 # Extracted CAPPIMU feature datasets and validation reports
 │   ├── balanced12_training_data.csv               # 110,949 pre-extracted CAPPIMU feature windows
 │   ├── low_arithmetic12_training_data.csv         # Depth-4 low-cost candidate dataset
+│   ├── subject8_cappimu_raw_verified.csv          # 194k-row raw benchmark recording with 31 falls
+│   ├── orientation_invariant_features_subject8.csv# Extracted OIN-10 features on 31 fall trials
 │   ├── BALANCED12_FEATURE_CALCULATION_SPEC.md     # Exact mathematical definitions of 12 features
 │   ├── BALANCED12_CONTROLLED_REFINEMENT_REPORT.txt# 5-fold grouped CV and hyperparameter audit
 │   └── balanced12_fixed_point_verification_report.txt # Q12 fixed-point integer verification (0 mismatches)
 │
-├── 02_Model_Training_Outputs/                     # Reference Scikit-Learn model artifacts
-│   ├── balanced12_decision_tree.joblib            # Trained Balanced-12 reference model
-│   └── balanced12_decision_tree_manifest.json     # Model metadata, leaf counts, and threshold
+├── 02_Model_Training_Outputs/                     # Reference Scikit-Learn model artifacts & rules
+│   ├── trained_models/
+│   │   ├── balanced12_decision_tree.joblib        # Trained Balanced-12 reference model
+│   │   ├── balanced12_decision_tree_manifest.json # Model metadata, leaf counts, and threshold
+│   │   ├── balanced12_ironing_weighted_candidate.joblib # Weighted candidate model
+│   │   └── balanced12_refined_depth8_leaf100.joblib # Experimental depth-8 model
+│   └── orientation_invariant_tree_rules.txt       # Exported C++ compatible Decision Tree logic
 │
-├── 03_Python_Inference_Package/                   # Production Python inference engine
+├── 03_Python_Inference_Package/                   # Production Python inference & benchmark scripts
 │   ├── balanced12_inference.py                    # Inference wrapper on feature rows
 │   ├── balanced12_feature_calculator.py           # Window-level raw-to-feature calculator
 │   ├── balanced12_full_pipeline.py                # End-to-end raw segmentation & inference
 │   ├── balanced12_temporal_confirmation.py        # Causal multi-window confirmation simulator
+│   ├── orientation_invariant_fall_detector.py     # OIN-10 rotational-invariant pipeline & trainer
+│   ├── test_sisfall_benchmark.py                  # Full 4,505-trial SisFall evaluation script
+│   ├── audit_cappimu_*.py / validate_cappimu_*.py # CAPPIMU data quality & Euler validation scripts
 │   └── BALANCED12_PYTHON_INFERENCE_CONTRACT.txt   # Input contract and runtime validation rules
 │
-├── 04_Integrated_Pipeline_Output/                 # Complete diagnostic batch reports
+├── 04_Integrated_Pipeline_Output/                 # Diagnostic batch reports, SisFall CSVs & audits
 │   ├── Baseline_vs_Ironing_Weighted/              # ADL false-positive mitigation analysis
 │   ├── Gap_Aware_Temporal_Analysis/               # Hardware clock-gap handling and segmentation
 │   ├── Subject_8_Raw/                             # Verified raw pipeline execution on subject 8
-│   └── Orientation_Channel_Check/                 # IMU Euler angle and rotation audit
+│   ├── Orientation_Channel_Check/                 # IMU Euler angle and rotation audit
+│   ├── sisfall_category_performance.csv           # Per-category SisFall benchmark accuracy table
+│   ├── sisfall_subject_performance.csv            # Per-subject (SA/SE) SisFall accuracy table
+│   ├── balanced12_predictions_check.csv           # Balanced-12 prediction verification log
+│   └── PROJECT_VALIDATION_AND_LITERATURE_AUDIT.md # Systematic literature review & NotebookLM validation
 │
 ├── 05_ESP32_Firmware/                             # Production-ready embedded firmware (ESP32-C3 Super Mini)
 │   ├── smart_insole_fall_detector/
@@ -120,13 +133,6 @@ The system was developed and validated using the **CAPPIMU Public Benchmark Data
 │   │   └── decision_tree_classifier.h             # Pure C++ Decision Tree header (OIN-10)
 │   └── README.md                                  # ESP32-C3 pinout diagram, Blynk & flashing guide
 │
-├── docs/                                          # Scientific documentation and audit reports
-│   └── PROJECT_VALIDATION_AND_LITERATURE_AUDIT.md # Systematic literature review & NotebookLM validation
-│
-├── orientation_invariant_fall_detector.py         # OIN-10 rotational-invariant pipeline & trainer
-├── orientation_invariant_features_subject8.csv    # Extracted OIN-10 features on 31 fall trials
-├── orientation_invariant_tree_rules.txt           # Exported C++ compatible Decision Tree logic
-├── subject8_cappimu_raw_verified.csv              # 194k-row raw benchmark recording with 31 falls
 ├── SMART_FOOTWEAR_PROJECT_WORKING_GUIDE.md        # Complete engineering handoff guide & audit log
 └── START_HERE.txt                                 # Quick start directory guide
 ```

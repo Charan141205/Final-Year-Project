@@ -233,7 +233,8 @@ def train_and_evaluate_tree(df: pd.DataFrame) -> Tuple[DecisionTreeClassifier, D
 
 
 if __name__ == "__main__":
-    raw_path = Path("subject8_cappimu_raw_verified.csv")
+    repo_root = Path(__file__).resolve().parent.parent
+    raw_path = repo_root / "01_Training_Data_and_Analysis" / "subject8_cappimu_raw_verified.csv"
     if not raw_path.is_file():
         print(f"Error: {raw_path} not found.")
         exit(1)
@@ -249,7 +250,9 @@ if __name__ == "__main__":
     print(rules)
 
     # Save features and tree rules
-    feat_df.to_csv("orientation_invariant_features_subject8.csv", index=False)
-    with open("orientation_invariant_tree_rules.txt", "w") as f:
+    features_out = repo_root / "01_Training_Data_and_Analysis" / "orientation_invariant_features_subject8.csv"
+    rules_out = repo_root / "02_Model_Training_Outputs" / "orientation_invariant_tree_rules.txt"
+    feat_df.to_csv(features_out, index=False)
+    with open(rules_out, "w") as f:
         f.write(rules)
-    print("\nArtifacts saved: orientation_invariant_features_subject8.csv and orientation_invariant_tree_rules.txt")
+    print(f"\nArtifacts saved: {features_out} and {rules_out}")
