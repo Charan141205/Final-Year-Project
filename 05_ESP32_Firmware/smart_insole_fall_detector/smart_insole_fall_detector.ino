@@ -71,8 +71,10 @@ char pass[] = "SMARTSHOE";
 #define GPS_RX_PIN         20  // ESP32-C3 RX <- GPS TX
 #define GPS_TX_PIN         21  // ESP32-C3 TX -> GPS RX
 
-// Buzzer
+// Buzzer (Active-Low: LOW = ON, HIGH = OFF)
 #define PIN_BUZZER         4
+#define BUZZER_ON          LOW
+#define BUZZER_OFF         HIGH
 
 // ======================== SAMPLING & TIMING CONFIG ==========================
 #define SAMPLE_RATE_HZ     50
@@ -165,10 +167,10 @@ void sendTelemetry() {
         return;
     }
 
-    Blynk.virtualWrite(V0, latest_fsr_heel);
+    Blynk.virtualWrite(V0, latest_fsr_toe);
     Blynk.virtualWrite(V1, latest_fsr_mid1);
     Blynk.virtualWrite(V2, latest_fsr_mid2);
-    Blynk.virtualWrite(V3, latest_fsr_toe);
+    Blynk.virtualWrite(V3, latest_fsr_heel);
     Blynk.virtualWrite(V4, currentGForce);
     Blynk.virtualWrite(V5, getSystemStatusString());
     Blynk.virtualWrite(V6, lastMapsLink);
@@ -193,7 +195,7 @@ BLYNK_WRITE(V7) {
     if (currentState == STATE_ALERT_COUNTDOWN || currentState == STATE_ALARM_DISPATCHED) {
         // Remote cancel/reset active countdown or alarm
         manualBuzzerActive = false;
-        digitalWrite(PIN_BUZZER, LOW);
+        digitalWrite(PIN_BUZZER, BUZZER_OFF);
         currentState = STATE_MONITORING;
         windowHistory[0] = windowHistory[1] = windowHistory[2] = 0;
         Serial.println("[BLYNK] Alarm cancelled/reset via V7. Returning to Monitoring.");
@@ -207,7 +209,7 @@ BLYNK_WRITE(V7) {
     } else {
         // Manual buzzer control during monitoring
         manualBuzzerActive = (val == 1);
-        digitalWrite(PIN_BUZZER, manualBuzzerActive ? HIGH : LOW);
+        digitalWrite(PIN_BUZZER, manualBuzzerActive ? BUZZER_ON : BUZZER_OFF);
         Serial.printf("[BLYNK] Manual buzzer %s via V7.\n", manualBuzzerActive ? "ON" : "OFF");
     }
 }
@@ -403,7 +405,7 @@ void setup() {
                   USER_PROFILE_PRESET, STILLNESS_CONFIRMATION_MS, IMPACT_SHOCK_THRESH_MPS2);
 
     pinMode(PIN_BUZZER, OUTPUT);
-    digitalWrite(PIN_BUZZER, LOW);
+    digitalWrite(PIN_BUZZER, BUZZER_OFF);
 
     analogReadResolution(10); // 10-bit ADC (0 - 1023 counts)
 
@@ -556,14 +558,14 @@ void loop() {
                 case STATE_ALERT_COUNTDOWN:
                     // Beep buzzer intermittently (works locally even when Wi-Fi is offline)
                     if ((millis() / 500) % 2 == 0) {
-                        digitalWrite(PIN_BUZZER, HIGH);
+                        digitalWrite(PIN_BUZZER, BUZZER_ON);
                     } else {
-                        digitalWrite(PIN_BUZZER, LOW);
+                        digitalWrite(PIN_BUZZER, BUZZER_OFF);
                     }
 
                     // Countdown Expiry: Dispatch Emergency Alert via Blynk Cloud + GPS
                     if (millis() - stateTimerStart >= COUNTDOWN_DURATION_MS) {
-                        digitalWrite(PIN_BUZZER, HIGH);
+                        digitalWrite(PIN_BUZZER, BUZZER_ON);
                         currentState = STATE_ALARM_DISPATCHED;
                         Serial.println("=================================================");
                         Serial.println(">>> EMERGENCY ALERT DISPATCHED: FALL CONFIRMED! <<<");
@@ -575,7 +577,7 @@ void loop() {
 
                 case STATE_ALARM_DISPATCHED:
                     // Keep local buzzer active and dispatch/refresh Blynk cloud alert respecting ALERT_COOLDOWN_MS
-                    digitalWrite(PIN_BUZZER, HIGH);
+                    digitalWrite(PIN_BUZZER, BUZZER_ON);
                     dispatchBlynkFallAlert();
                     break;
             }

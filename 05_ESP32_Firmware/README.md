@@ -42,7 +42,7 @@ To ensure both violent falls and slow/damped falls are caught without raising fa
 | **MPU6050 / MPU6500 SCL** | `GPIO 7` | I2C Clock | Fast-Mode $400\text{ kHz}$ ($3.3\text{V}$, `0x68`) |
 | **NEO-6M GPS TX -> RX** | `GPIO 20` | UART1 RX | $9600\text{ baud}$ (`SERIAL_8N1`) |
 | **NEO-6M GPS RX <- TX** | `GPIO 21` | UART1 TX | $9600\text{ baud}$ (`SERIAL_8N1`) |
-| **Alert Buzzer** | `GPIO 4` | Digital Output | Local audible alert (active even when Wi-Fi is offline) |
+| **Alert Buzzer** | `GPIO 4` | Digital Output | Active-Low (`LOW` = ON, `HIGH` = OFF); works offline |
 
 > **ADC Resolution Note:** The firmware keeps `analogReadResolution(10)` ($0\text{--}1023$) so ADC counts match the trained OIN-10 Decision Tree thresholds and `standing_total_baseline = 1000.0f`.
 
@@ -54,10 +54,10 @@ Telemetry updates non-blockingly every $1000\text{ ms}$ via `BlynkTimer` when co
 
 | Virtual Pin | Direction | Payload |
 |---|---|---|
-| `V0` | Device -> App | Heel FSR (tare-subtracted) |
-| `V1` | Device -> App | Midfoot 1 FSR (tare-subtracted) |
-| `V2` | Device -> App | Midfoot 2 FSR (tare-subtracted) |
-| `V3` | Device -> App | Toe FSR (tare-subtracted) |
+| `V0` | Device -> App | FSR 1: Toe (tare-subtracted) |
+| `V1` | Device -> App | FSR 2: Midfoot 1 (tare-subtracted) |
+| `V2` | Device -> App | FSR 3: Midfoot 2 (tare-subtracted) |
+| `V3` | Device -> App | FSR 4: Heel (tare-subtracted) |
 | `V4` | Device -> App | Instantaneous G-Force ($\text{SVM} / 9.80665$) |
 | `V5` | Device -> App | System Status (`"Monitoring"`, `"Impact Detected"`, `"Confirming Stillness"`, `"ALERT COUNTDOWN"`, `"FALL CONFIRMED!"`) |
 | `V6` | Device -> App | Google Maps Link (`https://maps.google.com/?q=lat,lng` or `"Acquiring GPS Fix..."`) |
