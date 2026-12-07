@@ -58,7 +58,7 @@ This project designs, validates, and implements a **Smart Footwear Insole System
    |  • Level 1: Balanced-12 / OIN Decision Tree (Gini, Depth 6)             |
    |  • Level 2: Causal 2-of-3 Temporal Filter (77% false alarm reduction)   |
    |  • Level 3: Post-Impact Inactivity Verification (stillness on ground)   |
-   |  • Level 4: 30s Countdown Cancel & Emergency Cellular/GPS Alert        |
+   |  • Level 4: 30s Countdown & Emergency Blynk Cloud + GPS Alert         |
    +-------------------------------------------------------------------------+
 ```
 
@@ -114,10 +114,11 @@ The system was developed and validated using the **CAPPIMU Public Benchmark Data
 │   ├── Subject_8_Raw/                             # Verified raw pipeline execution on subject 8
 │   └── Orientation_Channel_Check/                 # IMU Euler angle and rotation audit
 │
-├── 05_ESP32_Firmware/                             # Production-ready embedded firmware
-│   ├── smart_insole_fall_detector.ino             # Main Arduino/ESP32 sketch with 50 Hz timer
-│   ├── decision_tree_classifier.h                 # Pure C++ Decision Tree header (OIN-10)
-│   └── README.md                                  # Wiring pinout diagram and flashing guide
+├── 05_ESP32_Firmware/                             # Production-ready embedded firmware (ESP32-C3 Super Mini)
+│   ├── smart_insole_fall_detector/
+│   │   ├── smart_insole_fall_detector.ino         # Main Arduino/ESP32-C3 sketch (50 Hz ISR, Blynk, GPS)
+│   │   └── decision_tree_classifier.h             # Pure C++ Decision Tree header (OIN-10)
+│   └── README.md                                  # ESP32-C3 pinout diagram, Blynk & flashing guide
 │
 ├── docs/                                          # Scientific documentation and audit reports
 │   └── PROJECT_VALIDATION_AND_LITERATURE_AUDIT.md # Systematic literature review & NotebookLM validation

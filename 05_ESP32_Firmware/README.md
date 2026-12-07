@@ -1,12 +1,16 @@
-# ESP32 Smart Insole Fall Detection Firmware (v2.0)
+# ESP32-C3 Super Mini Smart Insole Fall Detection Firmware (v2.1)
 
-This folder contains the complete, fine-tuned embedded C++ firmware for deploying the Smart Insole Fall Detection System onto an **ESP32 microcontroller**.
+This folder contains the complete, fine-tuned embedded C++ firmware for deploying the Smart Insole Fall Detection System onto an **ESP32-C3 Super Mini** microcontroller with **Blynk IoT Cloud** alerts and **NEO-6M GPS** location tracking.
+
+Sketch files inside [`smart_insole_fall_detector/`](./smart_insole_fall_detector/):
+- [`smart_insole_fall_detector.ino`](./smart_insole_fall_detector/smart_insole_fall_detector.ino) — Main firmware sketch (50 Hz ISR, OIN-10 extraction, state machine, Blynk IoT, NEO-6M GPS)
+- [`decision_tree_classifier.h`](./smart_insole_fall_detector/decision_tree_classifier.h) — Pure C++ OIN-10 Decision Tree classifier ($< 50\ \mu\text{s}$ inference)
 
 ---
 
 ## 🎛️ Operational User Presets
 
-The firmware includes 3 pre-calibrated operational modes in [`smart_insole_fall_detector.ino`](./smart_insole_fall_detector.ino) (`#define USER_PROFILE_PRESET`):
+The firmware includes 3 pre-calibrated operational modes via `#define USER_PROFILE_PRESET`:
 
 | Preset | Mode | Stillness Window | Shock Threshold | Target Demographic / Use Case |
 |---|---|---|---|---|
@@ -26,31 +30,54 @@ To ensure both violent falls and slow/damped falls are caught without raising fa
 
 ---
 
-## 🔌 Hardware Pinout & Wiring Diagram
+## 🔌 ESP32-C3 Super Mini Pinout & Wiring
 
-| Component | ESP32 Pin | Function | Notes |
+| Component | ESP32-C3 Pin | Function | Notes |
 |---|---|---|---|
-| **FSR1 (Heel)** | `GPIO 36` (VP) | Analog Input | Voltage divider with $10\text{ k}\Omega$ pull-down resistor |
-| **FSR2 (Midfoot)** | `GPIO 39` (VN) | Analog Input | Voltage divider with $10\text{ k}\Omega$ pull-down resistor |
-| **FSR3 (Forefoot)** | `GPIO 34` | Analog Input | Voltage divider with $10\text{ k}\Omega$ pull-down resistor |
-| **FSR4 (Toe)** | `GPIO 35` | Analog Input | Voltage divider with $10\text{ k}\Omega$ pull-down resistor |
-| **MPU6500 SDA** | `GPIO 21` | I2C Data | Connect to MPU6500 SDA ($3.3\text{V}$) |
-| **MPU6500 SCL** | `GPIO 22` | I2C Clock | Connect to MPU6500 SCL ($3.3\text{V}$) |
-| **Alert Buzzer** | `GPIO 25` | Digital Output | Active buzzer (transistor driven or direct GPIO) |
-| **Alert LED** | `GPIO 26` | Digital Output | Red indicator LED (via $330\Omega$ resistor) |
-| **Cancel Button**| `GPIO 27` | Digital Input | Pushbutton to ground (internal pull-up enabled) |
+| **FSR1 (Heel)** | `GPIO 3` (ADC1_CH3) | Analog Input | Voltage divider with $10\text{ k}\Omega$ pull-down; Wi-Fi safe ADC1 |
+| **FSR2 (Midfoot 1)** | `GPIO 0` (ADC1_CH0) | Analog Input | Voltage divider with $10\text{ k}\Omega$ pull-down; Wi-Fi safe ADC1 |
+| **FSR3 (Midfoot 2)** | `GPIO 2` (ADC1_CH2) | Analog Input | Voltage divider with $10\text{ k}\Omega$ pull-down; Wi-Fi safe ADC1 |
+| **FSR4 (Toe)** | `GPIO 1` (ADC1_CH1) | Analog Input | Voltage divider with $10\text{ k}\Omega$ pull-down; Wi-Fi safe ADC1 |
+| **MPU6050 / MPU6500 SDA** | `GPIO 6` | I2C Data | Fast-Mode $400\text{ kHz}$ ($3.3\text{V}$, `0x68`) |
+| **MPU6050 / MPU6500 SCL** | `GPIO 7` | I2C Clock | Fast-Mode $400\text{ kHz}$ ($3.3\text{V}$, `0x68`) |
+| **NEO-6M GPS TX -> RX** | `GPIO 20` | UART1 RX | $9600\text{ baud}$ (`SERIAL_8N1`) |
+| **NEO-6M GPS RX <- TX** | `GPIO 21` | UART1 TX | $9600\text{ baud}$ (`SERIAL_8N1`) |
+| **Alert Buzzer** | `GPIO 4` | Digital Output | Local audible alert (active even when Wi-Fi is offline) |
+
+> **ADC Resolution Note:** The firmware keeps `analogReadResolution(10)` ($0\text{--}1023$) so ADC counts match the trained OIN-10 Decision Tree thresholds and `standing_total_baseline = 1000.0f`.
+
+---
+
+## ☁️ Blynk IoT Cloud Virtual Pins & Events
+
+Telemetry updates non-blockingly every $1000\text{ ms}$ via `BlynkTimer` when connected (`WiFi.setTxPower(WIFI_POWER_8_5dBm)` applied for ESP32-C3 Super Mini RF stability):
+
+| Virtual Pin | Direction | Payload |
+|---|---|---|
+| `V0` | Device -> App | Heel FSR (tare-subtracted) |
+| `V1` | Device -> App | Midfoot 1 FSR (tare-subtracted) |
+| `V2` | Device -> App | Midfoot 2 FSR (tare-subtracted) |
+| `V3` | Device -> App | Toe FSR (tare-subtracted) |
+| `V4` | Device -> App | Instantaneous G-Force ($\text{SVM} / 9.80665$) |
+| `V5` | Device -> App | System Status (`"Monitoring"`, `"Impact Detected"`, `"Confirming Stillness"`, `"ALERT COUNTDOWN"`, `"FALL CONFIRMED!"`) |
+| `V6` | Device -> App | Google Maps Link (`https://maps.google.com/?q=lat,lng` or `"Acquiring GPS Fix..."`) |
+| `V7` | App -> Device | Remote Alarm Cancel / Reset during countdown or confirmed alarm; Manual Buzzer toggle during monitoring |
+
+- **Emergency Cloud Event:** Calls `Blynk.logEvent("fall_alert", alertBody)` in `STATE_ALARM_DISPATCHED` with peak G-force and the Google Maps link, throttled by a 15-second `ALERT_COOLDOWN_MS`.
 
 ---
 
 ## 🛠️ Build and Flash Instructions
 
+### Required Arduino Libraries
+Install via **Sketch > Include Library > Manage Libraries...**:
+- **Blynk** by Volodymyr Shymanskyy (`BlynkSimpleEsp32.h`)
+- **TinyGPSPlus** by Mikal Hart (`TinyGPSPlus.h`)
+
 ### Using Arduino IDE:
-1. Install **ESP32 Board Support** in Arduino IDE:
-   - Go to `File > Preferences > Additional Boards Manager URLs`:
-     `https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json`
-   - Open `Tools > Board > Boards Manager` and install **esp32 by Espressif Systems**.
-2. Select your board: `Tools > Board > ESP32 Dev Module`.
-3. Open `smart_insole_fall_detector.ino`.
-4. Ensure `decision_tree_classifier.h` is in the same folder.
-5. Connect your ESP32 via USB and click **Upload**.
-6. Open Serial Monitor at **115200 baud** to view real-time calibration and detection status.
+1. Install **ESP32 Board Support** (`esp32 by Espressif Systems` via Boards Manager).
+2. Select Board: `Tools > Board > esp32 > ESP32C3 Dev Module`.
+3. Enable USB Serial logging: `Tools > USB CDC On Boot > Enabled` (required so `Serial` prints over USB while UART1 uses `GPIO 20`/`GPIO 21` for GPS).
+4. Open [`smart_insole_fall_detector/smart_insole_fall_detector.ino`](./smart_insole_fall_detector/smart_insole_fall_detector.ino) (`decision_tree_classifier.h` is in the same sketch folder).
+5. Connect your ESP32-C3 Super Mini via USB-C and click **Upload**.
+6. Open Serial Monitor at **115200 baud** to view zero-tare calibration, Wi-Fi/Blynk status, GPS fix state, and real-time fall detection.

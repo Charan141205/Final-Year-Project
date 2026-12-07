@@ -1,24 +1,38 @@
 /**
  * Final Year Project: Smart Insole Fall Detection System
- * Embedded Firmware for ESP32 Microcontroller (Fine-Tuned v2.0)
+ * Embedded Firmware for ESP32-C3 Super Mini Microcontroller (v2.1 - Blynk IoT + NEO-6M GPS)
  * 
  * Features & Optimizations:
  *  1. 50 Hz Hardware Timer Interrupt (20,000 us sampling interval).
- *  2. 4-Channel Plantar FSR sensing with power-on zero-tare subtraction.
- *  3. MPU6500 / MPU6050 6-DOF IMU reading via I2C Fast-Mode.
+ *  2. 4-Channel Plantar FSR sensing (ADC1 GPIOs 3, 0, 2, 1) with power-on zero-tare subtraction.
+ *  3. MPU6050 / MPU6500 6-DOF IMU reading via I2C Fast-Mode (400 kHz, SDA=6, SCL=7).
  *  4. Orientation-Invariant 3D Vector Norms (SVM, GM, Vector Jerk).
- *  5. Real-time Decision Tree inference (< 50 us latency).
+ *  5. Real-time Decision Tree inference (< 50 us latency) via decision_tree_classifier.h.
  *  6. Causal 2-of-3 Temporal Confirmation Filter.
  *  7. Dual-Path Triggering: Captures both High-Shock Falls & Soft/Damped Falls (F07/F10).
  *  8. Configurable Post-Impact Stillness Window (1.0 s - 3.0 s) via user presets.
  *  9. Multi-Modal Plantar Pressure Fusion (Non-weight-bearing floor confirmation).
- * 10. Audible buzzer, alert LED, and 30-second cancellation button.
+ * 10. Non-blocking Blynk IoT Cloud telemetry (V0-V6), push event ("fall_alert"),
+ *     NEO-6M GPS Google Maps tracking, local buzzer, and V7 remote cancel/buzzer control.
  */
+
+#define BLYNK_TEMPLATE_ID   "TMPL3De8Ru_hz"
+#define BLYNK_TEMPLATE_NAME "smart shoe"
+#define BLYNK_AUTH_TOKEN    "p7apYSWFimYyqWpvLOpKtAjP_0-kS0bx"
+#define BLYNK_PRINT Serial
 
 #include <Arduino.h>
 #include <Wire.h>
 #include <math.h>
+#include <WiFi.h>
+#include <WiFiClient.h>
+#include <BlynkSimpleEsp32.h>
+#include <TinyGPSPlus.h>
 #include "decision_tree_classifier.h"
+
+// 2.4 GHz Wi-Fi Credentials
+char ssid[] = "SMARTSHOE";
+char pass[] = "SMARTSHOE";
 
 // ======================== OPERATIONAL USER PRESETS =========================
 // Select User Profile Preset:
@@ -41,19 +55,24 @@
     #define STILLNESS_SVM_STD_MAX     1.2f  // Standard stillness threshold
 #endif
 
-// ======================== HARDWARE PIN CONFIGURATION ========================
-#define PIN_FSR_HEEL       36 // ADC1_CH0 (VP)
-#define PIN_FSR_MID        39 // ADC1_CH3 (VN)
-#define PIN_FSR_FORE       34 // ADC1_CH6
-#define PIN_FSR_TOE        35 // ADC1_CH7
+// ================ ESP32-C3 SUPER MINI HARDWARE PIN CONFIGURATION ============
+// Plantar FSRs (ADC1 Pins — Wi-Fi safe, ordered Heel-to-Toe)
+#define PIN_FSR_HEEL       3   // ADC1_CH3
+#define PIN_FSR_MID_1      0   // ADC1_CH0 (Midfoot 1)
+#define PIN_FSR_MID_2      2   // ADC1_CH2 (Midfoot 2)
+#define PIN_FSR_TOE        1   // ADC1_CH1
 
-#define PIN_BUZZER         25
-#define PIN_LED_ALERT      26
-#define PIN_BUTTON_CANCEL  27 // Active LOW with internal pull-up
-
-#define I2C_SDA            21
-#define I2C_SCL            22
+// MPU6050 / MPU6500 (I2C Fast-Mode 400 kHz)
+#define I2C_SDA            6
+#define I2C_SCL            7
 #define MPU_ADDR           0x68
+
+// NEO-6M GPS Module (UART1 @ 9600 baud)
+#define GPS_RX_PIN         20  // ESP32-C3 RX <- GPS TX
+#define GPS_TX_PIN         21  // ESP32-C3 TX -> GPS RX
+
+// Buzzer
+#define PIN_BUZZER         4
 
 // ======================== SAMPLING & TIMING CONFIG ==========================
 #define SAMPLE_RATE_HZ     50
@@ -76,8 +95,8 @@ float buf_gx[WINDOW_SIZE];
 float buf_gy[WINDOW_SIZE];
 float buf_gz[WINDOW_SIZE];
 float buf_heel[WINDOW_SIZE];
-float buf_mid[WINDOW_SIZE];
-float buf_fore[WINDOW_SIZE];
+float buf_mid1[WINDOW_SIZE];
+float buf_mid2[WINDOW_SIZE];
 float buf_toe[WINDOW_SIZE];
 
 volatile int writeIndex = 0;
@@ -85,10 +104,18 @@ volatile int samplesCollected = 0;
 
 // Tare and baseline values
 float tare_heel = 0.0f;
-float tare_mid  = 0.0f;
-float tare_fore = 0.0f;
+float tare_mid1 = 0.0f;
+float tare_mid2 = 0.0f;
 float tare_toe  = 0.0f;
 float standing_total_baseline = 1000.0f; // Calibrated during quiet standing
+
+// Live telemetry values (tare-subtracted FSRs & instantaneous G-force)
+float latest_fsr_heel = 0.0f;
+float latest_fsr_mid1 = 0.0f;
+float latest_fsr_mid2 = 0.0f;
+float latest_fsr_toe  = 0.0f;
+float currentGForce   = 1.0f;
+float lastImpactG     = 0.0f;
 
 // Temporal confirmation history (last 3 window decisions)
 int windowHistory[3] = {0, 0, 0};
@@ -106,15 +133,89 @@ SystemState currentState = STATE_MONITORING;
 unsigned long stateTimerStart = 0;
 const unsigned long COUNTDOWN_DURATION_MS = 30000; // 30-second cancellation window
 
+// Blynk & GPS Globals
+HardwareSerial gpsSerial(1);
+TinyGPSPlus gps;
+BlynkTimer timer;
+
+String lastMapsLink = "Acquiring GPS Fix...";
+const unsigned long ALERT_COOLDOWN_MS = 15000; // 15-second Blynk event cooldown
+unsigned long lastAlertSentMs = 0;
+bool manualBuzzerActive = false;
+
 // ======================== HARDWARE TIMER ISR ================================
 void IRAM_ATTR onSampleTimer() {
     sampleReadyFlag = true;
 }
 
+// ======================== STATUS & BLYNK HELPERS ============================
+const char* getSystemStatusString() {
+    switch (currentState) {
+        case STATE_MONITORING:           return "Monitoring";
+        case STATE_IMPACT_DETECTED:      return "Impact Detected";
+        case STATE_CONFIRMING_STILLNESS: return "Confirming Stillness";
+        case STATE_ALERT_COUNTDOWN:      return "ALERT COUNTDOWN";
+        case STATE_ALARM_DISPATCHED:     return "FALL CONFIRMED!";
+        default:                         return "Monitoring";
+    }
+}
+
+void sendTelemetry() {
+    if (!Blynk.connected()) {
+        return;
+    }
+
+    Blynk.virtualWrite(V0, latest_fsr_heel);
+    Blynk.virtualWrite(V1, latest_fsr_mid1);
+    Blynk.virtualWrite(V2, latest_fsr_mid2);
+    Blynk.virtualWrite(V3, latest_fsr_toe);
+    Blynk.virtualWrite(V4, currentGForce);
+    Blynk.virtualWrite(V5, getSystemStatusString());
+    Blynk.virtualWrite(V6, lastMapsLink);
+}
+
+void dispatchBlynkFallAlert() {
+    if (lastAlertSentMs == 0 || (millis() - lastAlertSentMs >= ALERT_COOLDOWN_MS)) {
+        if (Blynk.connected()) {
+            String alertBody = "Fall detected! G-Force: " + String(lastImpactG, 1) + "G | Location: " + lastMapsLink;
+            Blynk.logEvent("fall_alert", alertBody);
+            Blynk.virtualWrite(V5, getSystemStatusString());
+            Blynk.virtualWrite(V6, lastMapsLink);
+            lastAlertSentMs = millis();
+            Serial.println("[BLYNK] Fall alert dispatched: " + alertBody);
+        }
+    }
+}
+
+BLYNK_WRITE(V7) {
+    int val = param.asInt();
+
+    if (currentState == STATE_ALERT_COUNTDOWN || currentState == STATE_ALARM_DISPATCHED) {
+        // Remote cancel/reset active countdown or alarm
+        manualBuzzerActive = false;
+        digitalWrite(PIN_BUZZER, LOW);
+        currentState = STATE_MONITORING;
+        windowHistory[0] = windowHistory[1] = windowHistory[2] = 0;
+        Serial.println("[BLYNK] Alarm cancelled/reset via V7. Returning to Monitoring.");
+
+        if (Blynk.connected()) {
+            Blynk.virtualWrite(V5, getSystemStatusString());
+            if (val != 0) {
+                Blynk.virtualWrite(V7, 0);
+            }
+        }
+    } else {
+        // Manual buzzer control during monitoring
+        manualBuzzerActive = (val == 1);
+        digitalWrite(PIN_BUZZER, manualBuzzerActive ? HIGH : LOW);
+        Serial.printf("[BLYNK] Manual buzzer %s via V7.\n", manualBuzzerActive ? "ON" : "OFF");
+    }
+}
+
 // ======================== SENSOR DRIVERS ====================================
 void initMPU6500() {
     Wire.begin(I2C_SDA, I2C_SCL, 400000); // 400 kHz Fast-Mode I2C
-    
+
     // Wake up MPU
     Wire.beginTransmission(MPU_ADDR);
     Wire.write(0x6B); // PWR_MGMT_1 register
@@ -139,10 +240,17 @@ void initMPU6500() {
     Wire.write(0x03); // DLPF_CFG = 3 (42 Hz)
     Wire.endTransmission(true);
 
-    Serial.println("[IMU] MPU6500 initialized: +/-16g, +/-2000dps, 42Hz DLPF.");
+    Serial.println("[IMU] MPU6050/MPU6500 initialized: +/-16g, +/-2000dps, 42Hz DLPF.");
 }
 
 void readMPURaw(float &ax, float &ay, float &az, float &gx, float &gy, float &gz) {
+    ax = 0.0f;
+    ay = 0.0f;
+    az = GRAVITY_EARTH;
+    gx = 0.0f;
+    gy = 0.0f;
+    gz = 0.0f;
+
     Wire.beginTransmission(MPU_ADDR);
     Wire.write(0x3B);
     Wire.endTransmission(false);
@@ -170,24 +278,24 @@ void readMPURaw(float &ax, float &ay, float &az, float &gx, float &gy, float &gz
 
 void calibrateZeroTare() {
     Serial.println("[CAL] Calibrating zero-tare... Ensure shoe insole is UNLOADED.");
-    long sum_h = 0, sum_m = 0, sum_f = 0, sum_t = 0;
+    long sum_h = 0, sum_m1 = 0, sum_m2 = 0, sum_t = 0;
     const int CAL_SAMPLES = 100;
 
     for (int i = 0; i < CAL_SAMPLES; i++) {
-        sum_h += analogRead(PIN_FSR_HEEL);
-        sum_m += analogRead(PIN_FSR_MID);
-        sum_f += analogRead(PIN_FSR_FORE);
-        sum_t += analogRead(PIN_FSR_TOE);
+        sum_h  += analogRead(PIN_FSR_HEEL);
+        sum_m1 += analogRead(PIN_FSR_MID_1);
+        sum_m2 += analogRead(PIN_FSR_MID_2);
+        sum_t  += analogRead(PIN_FSR_TOE);
         delay(10);
     }
 
-    tare_heel = (float)sum_h / CAL_SAMPLES;
-    tare_mid  = (float)sum_m / CAL_SAMPLES;
-    tare_fore = (float)sum_f / CAL_SAMPLES;
-    tare_toe  = (float)sum_t / CAL_SAMPLES;
+    tare_heel = (float)sum_h  / CAL_SAMPLES;
+    tare_mid1 = (float)sum_m1 / CAL_SAMPLES;
+    tare_mid2 = (float)sum_m2 / CAL_SAMPLES;
+    tare_toe  = (float)sum_t  / CAL_SAMPLES;
 
-    Serial.printf("[CAL] Tare Offsets: Heel=%.1f, Mid=%.1f, Fore=%.1f, Toe=%.1f\n",
-                  tare_heel, tare_mid, tare_fore, tare_toe);
+    Serial.printf("[CAL] Tare Offsets: Heel=%.1f, Mid1=%.1f, Mid2=%.1f, Toe=%.1f\n",
+                  tare_heel, tare_mid1, tare_mid2, tare_toe);
 }
 
 // ======================== FEATURE EXTRACTION ================================
@@ -219,10 +327,11 @@ OINFeatures extractWindowFeatures(float &currentTotalPressure) {
         float gy = buf_gy[idx];
         float gz = buf_gz[idx];
 
-        float h = buf_heel[idx];
-        float m = buf_mid[idx];
-        float fo = buf_fore[idx];
-        float t = buf_toe[idx];
+        // Map Heel, Midfoot 1, Midfoot 2, Toe so p_total & heel_ratio remain exact
+        float h  = buf_heel[idx];
+        float m  = buf_mid1[idx];
+        float fo = buf_mid2[idx];
+        float t  = buf_toe[idx];
 
         // 3D Vector Norms
         float svm = sqrtf(ax * ax + ay * ay + az * az);
@@ -289,43 +398,79 @@ OINFeatures extractWindowFeatures(float &currentTotalPressure) {
 void setup() {
     Serial.begin(115200);
     delay(500);
-    Serial.println("\n=== SMART INSOLE FALL DETECTION FIRMWARE v2.0 ===");
+    Serial.println("\n=== SMART INSOLE FALL DETECTION FIRMWARE v2.1 (ESP32-C3) ===");
     Serial.printf("[CFG] Preset %d Activated: Stillness Window=%d ms, Impact Threshold=%.1f m/s^2\n",
                   USER_PROFILE_PRESET, STILLNESS_CONFIRMATION_MS, IMPACT_SHOCK_THRESH_MPS2);
 
     pinMode(PIN_BUZZER, OUTPUT);
-    pinMode(PIN_LED_ALERT, OUTPUT);
-    pinMode(PIN_BUTTON_CANCEL, INPUT_PULLUP);
     digitalWrite(PIN_BUZZER, LOW);
-    digitalWrite(PIN_LED_ALERT, LOW);
 
     analogReadResolution(10); // 10-bit ADC (0 - 1023 counts)
 
     initMPU6500();
     calibrateZeroTare();
 
-    // 50 Hz Hardware Timer Interrupt
+    // Initialize NEO-6M GPS UART1 @ 9600 baud
+    gpsSerial.begin(9600, SERIAL_8N1, GPS_RX_PIN, GPS_TX_PIN);
+    Serial.printf("[GPS] UART1 initialized at 9600 baud (RX=%d, TX=%d).\n", GPS_RX_PIN, GPS_TX_PIN);
+
+    // Initialize Wi-Fi and Blynk non-blockingly with ESP32-C3 Super Mini TX power fix
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(ssid, pass);
+    WiFi.setTxPower(WIFI_POWER_8_5dBm);
+    Blynk.config(BLYNK_AUTH_TOKEN);
+    timer.setInterval(1000L, sendTelemetry);
+    Serial.println("[NET] Wi-Fi (STA, 8.5 dBm) and Blynk initialized non-blockingly.");
+
+    // 50 Hz Hardware Timer Interrupt (Core 2.x and 3.x compatible)
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+    sampleTimer = timerBegin(1000000); // 1 MHz tick (1 us)
+    timerAttachInterrupt(sampleTimer, &onSampleTimer);
+    timerAlarm(sampleTimer, SAMPLE_INTERVAL_US, true, 0);
+#else
     sampleTimer = timerBegin(0, 80, true);
     timerAttachInterrupt(sampleTimer, &onSampleTimer, true);
     timerAlarmWrite(sampleTimer, SAMPLE_INTERVAL_US, true);
     timerAlarmEnable(sampleTimer);
+#endif
 
     Serial.println("[SYS] 50 Hz Hardware Sampling Timer Started.");
     Serial.println("[SYS] System Armed in Monitoring State.");
 }
 
 void loop() {
+    // Non-blocking NEO-6M GPS UART drain (capped per iteration to protect 50 Hz timing)
+    int gpsBytes = 0;
+    while (gpsSerial.available() > 0 && gpsBytes < 64) {
+        if (gps.encode(gpsSerial.read())) {
+            if (gps.location.isValid() && gps.location.isUpdated()) {
+                lastMapsLink = "https://maps.google.com/?q=" +
+                               String(gps.location.lat(), 6) + "," +
+                               String(gps.location.lng(), 6);
+            }
+        }
+        gpsBytes++;
+    }
+
+    // Priority 1: Deterministic 50 Hz IMU + FSR sampling & OIN-10 inference
     if (sampleReadyFlag) {
         sampleReadyFlag = false;
 
         float ax, ay, az, gx, gy, gz;
         readMPURaw(ax, ay, az, gx, gy, gz);
 
-        // Read Plantar FSRs and subtract tare
-        float h  = max(0.0f, (float)analogRead(PIN_FSR_HEEL) - tare_heel);
-        float m  = max(0.0f, (float)analogRead(PIN_FSR_MID)  - tare_mid);
-        float fo = max(0.0f, (float)analogRead(PIN_FSR_FORE) - tare_fore);
-        float t  = max(0.0f, (float)analogRead(PIN_FSR_TOE)  - tare_toe);
+        currentGForce = sqrtf(ax * ax + ay * ay + az * az) / GRAVITY_EARTH;
+
+        // Read Plantar FSRs (Heel-to-Toe) and subtract tare
+        float h  = max(0.0f, (float)analogRead(PIN_FSR_HEEL)  - tare_heel);
+        float m1 = max(0.0f, (float)analogRead(PIN_FSR_MID_1) - tare_mid1);
+        float m2 = max(0.0f, (float)analogRead(PIN_FSR_MID_2) - tare_mid2);
+        float t  = max(0.0f, (float)analogRead(PIN_FSR_TOE)   - tare_toe);
+
+        latest_fsr_heel = h;
+        latest_fsr_mid1 = m1;
+        latest_fsr_mid2 = m2;
+        latest_fsr_toe  = t;
 
         // Write to circular buffers
         buf_ax[writeIndex]   = ax;
@@ -335,8 +480,8 @@ void loop() {
         buf_gy[writeIndex]   = gy;
         buf_gz[writeIndex]   = gz;
         buf_heel[writeIndex] = h;
-        buf_mid[writeIndex]  = m;
-        buf_fore[writeIndex] = fo;
+        buf_mid1[writeIndex] = m1;
+        buf_mid2[writeIndex] = m2;
         buf_toe[writeIndex]  = t;
 
         writeIndex = (writeIndex + 1) % WINDOW_SIZE;
@@ -346,7 +491,7 @@ void loop() {
         if (samplesCollected >= WINDOW_SIZE && (samplesCollected % STEP_SIZE == 0)) {
             float currentPlantarPressure = 0.0f;
             OINFeatures features = extractWindowFeatures(currentPlantarPressure);
-            
+
             // Level 1: Decision Tree Classification
             int rawPrediction = classify_oin_window(features);
 
@@ -360,14 +505,15 @@ void loop() {
             // Dual-Path Triggering:
             // Path 1 (Hard Impact Falls): Peak acceleration > threshold or violent jerk
             bool hardFallTrigger = temporalTrigger && (features.SVM_max > IMPACT_SHOCK_THRESH_MPS2 || features.Jerk_max > 200.0f);
-            
+
             // Path 2 (Soft/Damped Falls - F07/F10): Moderate impact shock + severe plantar unloading
             bool softFallTrigger = (features.SVM_max > 14.0f) && (features.P_total_min_ratio < 0.20f) && (features.P_drop_range > 0.40f);
 
-            // 3. Fall State Machine Execution
+            // Fall State Machine Execution
             switch (currentState) {
                 case STATE_MONITORING:
                     if (hardFallTrigger || softFallTrigger) {
+                        lastImpactG = features.SVM_max / GRAVITY_EARTH;
                         Serial.println(hardFallTrigger ? "[ALERT] Hard Impact Trigger!" : "[ALERT] Soft/Damped Fall Trigger!");
                         currentState = STATE_IMPACT_DETECTED;
                         stateTimerStart = millis();
@@ -375,6 +521,9 @@ void loop() {
                     break;
 
                 case STATE_IMPACT_DETECTED:
+                    if ((features.SVM_max / GRAVITY_EARTH) > lastImpactG) {
+                        lastImpactG = features.SVM_max / GRAVITY_EARTH;
+                    }
                     // Allow 1.0 second for mechanical impact dynamics to settle
                     if (millis() - stateTimerStart >= 1000) {
                         currentState = STATE_CONFIRMING_STILLNESS;
@@ -387,15 +536,15 @@ void loop() {
                     // 1) SVM_std < threshold (low body acceleration variance)
                     // 2) GM_max < 1.0 rad/s (motionless limbs)
                     // 3) currentPlantarPressure < 35% of standing baseline (victim collapsed off feet)
-                    if (features.SVM_std < STILLNESS_SVM_STD_MAX && 
-                        features.GM_max < 1.0f && 
-                        currentPlantarPressure < (standing_total_baseline * 0.35f)) 
+                    if (features.SVM_std < STILLNESS_SVM_STD_MAX &&
+                        features.GM_max < 1.0f &&
+                        currentPlantarPressure < (standing_total_baseline * 0.35f))
                     {
                         if (millis() - stateTimerStart >= STILLNESS_CONFIRMATION_MS) {
                             Serial.println("[CONFIRMED] Post-impact immobility confirmed! Triggering Countdown.");
+                            manualBuzzerActive = false;
                             currentState = STATE_ALERT_COUNTDOWN;
                             stateTimerStart = millis();
-                            digitalWrite(PIN_LED_ALERT, HIGH);
                         }
                     } else {
                         // User recovered or resumed moving (running, jumping, ADL false alarm)
@@ -405,45 +554,37 @@ void loop() {
                     break;
 
                 case STATE_ALERT_COUNTDOWN:
-                    // Beep buzzer intermittently
+                    // Beep buzzer intermittently (works locally even when Wi-Fi is offline)
                     if ((millis() / 500) % 2 == 0) {
                         digitalWrite(PIN_BUZZER, HIGH);
                     } else {
                         digitalWrite(PIN_BUZZER, LOW);
                     }
 
-                    // Check for Cancel Button (Active LOW)
-                    if (digitalRead(PIN_BUTTON_CANCEL) == LOW) {
-                        Serial.println("[CANCEL] User pressed cancel button. Resetting system.");
-                        digitalWrite(PIN_BUZZER, LOW);
-                        digitalWrite(PIN_LED_ALERT, LOW);
-                        currentState = STATE_MONITORING;
-                        windowHistory[0] = windowHistory[1] = windowHistory[2] = 0;
-                        delay(500); // Debounce
-                        break;
-                    }
-
-                    // Countdown Expiry: Dispatch Emergency Alert
+                    // Countdown Expiry: Dispatch Emergency Alert via Blynk Cloud + GPS
                     if (millis() - stateTimerStart >= COUNTDOWN_DURATION_MS) {
                         digitalWrite(PIN_BUZZER, HIGH);
                         currentState = STATE_ALARM_DISPATCHED;
                         Serial.println("=================================================");
                         Serial.println(">>> EMERGENCY ALERT DISPATCHED: FALL CONFIRMED! <<<");
-                        Serial.println(">>> Sending GNSS Location & Alert via Cellular... <<<");
+                        Serial.println(">>> Dispatching Blynk Cloud Event & GPS Link...  <<<");
                         Serial.println("=================================================");
+                        dispatchBlynkFallAlert();
                     }
                     break;
 
                 case STATE_ALARM_DISPATCHED:
-                    if (digitalRead(PIN_BUTTON_CANCEL) == LOW) {
-                        digitalWrite(PIN_BUZZER, LOW);
-                        digitalWrite(PIN_LED_ALERT, LOW);
-                        currentState = STATE_MONITORING;
-                        Serial.println("[RESET] Alarm cleared by user.");
-                        delay(500);
-                    }
+                    // Keep local buzzer active and dispatch/refresh Blynk cloud alert respecting ALERT_COOLDOWN_MS
+                    digitalWrite(PIN_BUZZER, HIGH);
+                    dispatchBlynkFallAlert();
                     break;
             }
         }
     }
+
+    // Non-blocking Blynk & Telemetry service (skipped if Wi-Fi is offline so local detection/buzzer stays responsive)
+    if (WiFi.status() == WL_CONNECTED) {
+        Blynk.run();
+    }
+    timer.run();
 }
