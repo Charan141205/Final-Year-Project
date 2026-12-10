@@ -1,0 +1,50 @@
+Copyright 1986-2022 Xilinx, Inc. All Rights Reserved. Copyright 2022-2025 Advanced Micro Devices, Inc. All Rights Reserved.
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2025.2 (win64) Build 6299465 Fri Nov 14 19:35:11 GMT 2025
+| Date         : Thu Dec 10 18:00:49 2026
+| Host         : Charan running 64-bit major release  (build 9200)
+| Command      : report_utilization -hierarchical -file C:/Users/lagis/Downloads/Smart_Footwear_Python_Complete_Package/Smart_Footwear_Python_Complete_Package/06_VLSI_RTL_Vivado/reports/01_utilization_report.rpt
+| Design       : smart_insole_rtl_top
+| Device       : xc7a35tcpg236-1
+| Speed File   : -1
+| Design State : Routed
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Utilization Design Information
+
+Table of Contents
+-----------------
+1. Utilization by Hierarchy
+
+1. Utilization by Hierarchy
+---------------------------
+
++--------------------------+---------------------------+------------+------------+---------+------+------+--------+--------+------------+
+|         Instance         |           Module          | Total LUTs | Logic LUTs | LUTRAMs | SRLs |  FFs | RAMB36 | RAMB18 | DSP Blocks |
++--------------------------+---------------------------+------------+------------+---------+------+------+--------+--------+------------+
+| smart_insole_rtl_top     |                     (top) |       6353 |       6353 |       0 |    0 | 9277 |      4 |      1 |         17 |
+|   (smart_insole_rtl_top) |                     (top) |          0 |          0 |       0 |    0 |   99 |      0 |      0 |          0 |
+|   u_stage1_ma_filter     |         moving_avg_filter |       1161 |       1161 |       0 |    0 | 1955 |      0 |      0 |          0 |
+|     u_toe                |              ma_channel_9 |        116 |        116 |       0 |    0 |  195 |      0 |      0 |          0 |
+|     u_ax                 |                ma_channel |        117 |        117 |       0 |    0 |  195 |      0 |      0 |          0 |
+|     u_ay                 |              ma_channel_1 |        116 |        116 |       0 |    0 |  195 |      0 |      0 |          0 |
+|     u_az                 |              ma_channel_2 |        116 |        116 |       0 |    0 |  195 |      0 |      0 |          0 |
+|     u_gx                 |              ma_channel_3 |        116 |        116 |       0 |    0 |  195 |      0 |      0 |          0 |
+|     u_gy                 |              ma_channel_4 |        116 |        116 |       0 |    0 |  195 |      0 |      0 |          0 |
+|     u_gz                 |              ma_channel_5 |        116 |        116 |       0 |    0 |  195 |      0 |      0 |          0 |
+|     u_heel               |              ma_channel_6 |        116 |        116 |       0 |    0 |  195 |      0 |      0 |          0 |
+|     u_mid1               |              ma_channel_7 |        116 |        116 |       0 |    0 |  195 |      0 |      0 |          0 |
+|     u_mid2               |              ma_channel_8 |        116 |        116 |       0 |    0 |  195 |      0 |      0 |          0 |
+|   u_stage2_window_proc   |    fixed_window_processor |        178 |        178 |       0 |    0 |   34 |      4 |      1 |          0 |
+|   u_stage3_feat_ext      |         feature_extractor |       4575 |       4575 |       0 |    0 | 6885 |      0 |      0 |         17 |
+|     (u_stage3_feat_ext)  |         feature_extractor |       1695 |       1695 |       0 |    0 | 2959 |      0 |      0 |         17 |
+|     u_heel_div           |        pipelined_heel_div |        738 |        738 |       0 |    0 |  644 |      0 |      0 |          0 |
+|     u_sqrt_gm            |           pipelined_isqrt |       1001 |       1001 |       0 |    0 | 1628 |      0 |      0 |          0 |
+|     u_sqrt_svm           |         pipelined_isqrt_0 |       1145 |       1145 |       0 |    0 | 1654 |      0 |      0 |          0 |
+|   u_stage4_fusion        | multimodal_feature_fusion |        356 |        356 |       0 |    0 |  288 |      0 |      0 |          0 |
+|   u_stage5_dt            |      decision_tree_engine |          2 |          2 |       0 |    0 |    2 |      0 |      0 |          0 |
+|   u_stage6_temporal      |         temporal_verifier |         82 |         82 |       0 |    0 |   14 |      0 |      0 |          0 |
++--------------------------+---------------------------+------------+------------+---------+------+------+--------+--------+------------+
+* Note: The sum of lower-level cells may be larger than their parent cells total, due to cross-hierarchy LUT combining
+
+

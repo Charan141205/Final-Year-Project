@@ -133,6 +133,13 @@ The system was developed and validated using the **CAPPIMU Public Benchmark Data
 │   │   └── decision_tree_classifier.h             # Pure C++ Decision Tree header (OIN-10)
 │   └── README.md                                  # ESP32-C3 pinout diagram, Blynk & flashing guide
 │
+├── 06_VLSI_RTL_Vivado/                            # 6-Stage Low-Power VLSI/RTL Engine (Vivado 2025.2)
+│   ├── rtl/                                       # Verilog-2001 modules (MA filter -> Temporal verifier)
+│   ├── tb/                                        # Self-checking testbench & Q12 golden .hex vectors
+│   ├── scripts/                                   # generate_test_vectors.py, run_vivado.tcl, constraints.xdc
+│   ├── reports/                                   # Routed Artix-7 utilization, timing, power & latency reports
+│   └── README.md                                  # Vivado GUI/TCL flow & hardware evaluation metrics
+│
 ├── SMART_FOOTWEAR_PROJECT_WORKING_GUIDE.md        # Complete engineering handoff guide & audit log
 └── START_HERE.txt                                 # Quick start directory guide
 ```

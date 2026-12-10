@@ -20,3 +20,17 @@ __pycache__/
 Thumbs.db
 desktop.ini
 *.log
+
+# Vivado temporary simulation & project build artifacts
+06_VLSI_RTL_Vivado/vivado_proj/
+06_VLSI_RTL_Vivado/vp/
+xsim.dir/
+.Xil/
+*.jou
+*.pb
+*.wdb
+*.vcd
+*.saif
+*.str
+clockInfo.txt
+dfx_runtime.txt
