@@ -3,7 +3,7 @@
  * OIN-10 Decision Tree + Temporal & Stillness Verification + Blynk IoT + NEO-6M GPS
  *
  * Target Hardware (ESP32-C3 Super Mini):
- *  - 4x Plantar FSRs on ADC1 pins {0, 1, 2, 3} (Heel=0, Mid=1, Fore=2, Toe=3), 12-bit (0-4095)
+ *  - 4x Plantar FSRs on ADC1 pins: Heel=0 (V0), Mid=1 (V1), Toe=2 (V2), Fore=3 (V3), 12-bit (0-4095)
  *  - MPU6050 / MPU6500 (supports WHO_AM_I 0x68 and 0x70) on I2C SDA=6, SCL=7 @ 100 kHz, addr 0x68
  *    Range: +/-16g (2048 LSB/g), +/-2000 dps (16.4 LSB/dps), 42 Hz DLPF
  *  - NEO-6M GPS on HardwareSerial(1) @ 9600 baud (GPS_RX_PIN=20, GPS_TX_PIN=21)
@@ -30,8 +30,14 @@ char ssid[] = "SMARTSHOE";
 char pass[] = "SMARTSHOE";
 
 // ================ ESP32-C3 SUPER MINI HARDWARE PIN CONFIGURATION ============
-// Plantar FSRs on ADC1 Pins: Heel=0, Mid=1, Fore=2, Toe=3
-const int FSR_PINS[4] = {0, 1, 2, 3};
+// Anatomical Plantar FSRs on ADC1 Pins
+#define PIN_FSR_HEEL       0   // Blynk V0, buf_heel
+#define PIN_FSR_MID        1   // Blynk V1, buf_mid
+#define PIN_FSR_TOE        2   // Blynk V2, buf_toe
+#define PIN_FSR_FORE       3   // Blynk V3, buf_fore
+
+// Ordered Heel, Mid, Fore, Toe so fsrCal[0..3] & fsrTare[0..3] match OIN-10 buffers
+const int FSR_PINS[4] = {PIN_FSR_HEEL, PIN_FSR_MID, PIN_FSR_FORE, PIN_FSR_TOE};
 const int NUM_FSRS    = 4;
 
 // MPU6050 / MPU6500 (I2C @ 100 kHz)
@@ -115,6 +121,7 @@ bool beepPhaseOn = false;
 unsigned long beepPhaseStartMs = 0;
 const unsigned long BEEP_DURATION_MS = 300UL;
 bool manualBuzzerActive = false;
+bool buzzerMuted = false;
 
 // Blynk & GPS Globals
 HardwareSerial gpsSerial(1);
@@ -127,6 +134,12 @@ unsigned long lastAlertSentMs = 0;
 
 // ======================== BUZZER & TELEMETRY HELPERS ========================
 void startFallBeepPattern() {
+    if (buzzerMuted) {
+        beepActive = false;
+        beepCountRemaining = 0;
+        digitalWrite(BUZZER_PIN, BUZZER_OFF);
+        return;
+    }
     beepActive = true;
     beepCountRemaining = 3;
     beepPhaseOn = true;
@@ -136,6 +149,13 @@ void startFallBeepPattern() {
 
 void updateFallBeeps() {
     if (!beepActive) {
+        return;
+    }
+
+    if (buzzerMuted) {
+        beepActive = false;
+        beepCountRemaining = 0;
+        digitalWrite(BUZZER_PIN, BUZZER_OFF);
         return;
     }
 
@@ -179,10 +199,11 @@ void sendTelemetry() {
         return;
     }
 
-    Blynk.virtualWrite(V0, fsrRaw[0]);
-    Blynk.virtualWrite(V1, fsrRaw[1]);
-    Blynk.virtualWrite(V2, fsrRaw[2]);
-    Blynk.virtualWrite(V3, fsrRaw[3]);
+    // Physical GPIO mapping: V0=Heel(GPIO0), V1=Mid(GPIO1), V2=Toe(GPIO2), V3=Fore(GPIO3)
+    Blynk.virtualWrite(V0, fsrRaw[0]); // PIN_FSR_HEEL
+    Blynk.virtualWrite(V1, fsrRaw[1]); // PIN_FSR_MID
+    Blynk.virtualWrite(V2, fsrRaw[3]); // PIN_FSR_TOE
+    Blynk.virtualWrite(V3, fsrRaw[2]); // PIN_FSR_FORE
     Blynk.virtualWrite(V4, currentGForce);
     Blynk.virtualWrite(V5, getSystemStatusString());
     Blynk.virtualWrite(V6, lastMapsLink);
@@ -205,11 +226,17 @@ void dispatchBlynkFallAlert() {
     }
 }
 
+BLYNK_CONNECTED() {
+    Blynk.syncVirtual(V7);
+}
+
 BLYNK_WRITE(V7) {
     int val = param.asInt();
-    manualBuzzerActive = (val == 1);
 
     if (val == 0) {
+        manualBuzzerActive = false;
+        // Mute active fall beeps if triggered mid-event; keep unmuted in normal monitoring
+        buzzerMuted = (currentState != STATE_MONITORING);
         beepActive = false;
         beepCountRemaining = 0;
         digitalWrite(BUZZER_PIN, BUZZER_OFF);
@@ -219,14 +246,17 @@ BLYNK_WRITE(V7) {
             windowHistory[0] = 0;
             windowHistory[1] = 0;
             windowHistory[2] = 0;
+            buzzerMuted = false;
             Serial.println("[BLYNK] V7 OFF: Reset STATE_ALARM_DISPATCHED -> STATE_MONITORING.");
             if (Blynk.connected()) {
                 Blynk.virtualWrite(V5, getSystemStatusString());
             }
         } else {
-            Serial.println("[BLYNK] V7 OFF: Manual buzzer disabled.");
+            Serial.println("[BLYNK] V7 OFF: Manual buzzer disabled (buzzerMuted=true).");
         }
     } else {
+        manualBuzzerActive = true;
+        buzzerMuted = false;
         digitalWrite(BUZZER_PIN, BUZZER_ON);
         Serial.println("[BLYNK] V7 ON: Manual buzzer enabled (active-low).");
     }
@@ -240,7 +270,7 @@ void writeMPURegister(uint8_t reg, uint8_t val) {
     Wire.endTransmission(true);
 }
 
-void initMPU() {
+bool initMPU() {
     Wire.begin(I2C_SDA, I2C_SCL, I2C_FREQ_HZ);
 
     // Check WHO_AM_I (0x68 = MPU6050, 0x70 = MPU6500)
@@ -249,9 +279,14 @@ void initMPU() {
     Wire.endTransmission(false);
     Wire.requestFrom((uint8_t)MPU_ADDR, (uint8_t)1, (uint8_t)true);
     uint8_t whoAmI = Wire.available() ? Wire.read() : 0x00;
+
+    if (whoAmI != 0x68 && whoAmI != 0x70) {
+        Serial.printf("[IMU] ERROR: MPU not detected on 0x68! (WHO_AM_I = 0x%02X)\n", whoAmI);
+        return false;
+    }
+
     Serial.printf("[IMU] WHO_AM_I = 0x%02X (%s)\n",
-                  whoAmI,
-                  (whoAmI == 0x70) ? "MPU6500" : ((whoAmI == 0x68) ? "MPU6050" : "Unknown/Check Wiring"));
+                  whoAmI, (whoAmI == 0x70) ? "MPU6500" : "MPU6050");
 
     writeMPURegister(0x6B, 0x00); // PWR_MGMT_1: Wake up
     writeMPURegister(0x1C, 0x18); // ACCEL_CONFIG: +/- 16g (2048 LSB/g)
@@ -259,6 +294,7 @@ void initMPU() {
     writeMPURegister(0x1A, 0x03); // CONFIG: DLPF_CFG = 3 (~42 Hz)
 
     Serial.println("[IMU] Configured: +/-16g, +/-2000dps, 42Hz DLPF @ 100kHz I2C.");
+    return true;
 }
 
 void readMPURaw(float &ax, float &ay, float &az, float &gx, float &gy, float &gz) {
@@ -316,7 +352,7 @@ void calibrateZeroTare() {
         fsrTare[i] = (float)sums[i] / CAL_SAMPLES;
     }
 
-    Serial.printf("[CAL] Zero-Tare Offsets (12-bit): Heel=%.1f, Mid=%.1f, Fore=%.1f, Toe=%.1f\n",
+    Serial.printf("[CAL] Zero-Tare Offsets (12-bit): Heel(GPIO0)=%.1f, Mid(GPIO1)=%.1f, Fore(GPIO3)=%.1f, Toe(GPIO2)=%.1f\n",
                   fsrTare[0], fsrTare[1], fsrTare[2], fsrTare[3]);
 }
 
@@ -415,7 +451,9 @@ void setup() {
 
     analogReadResolution(12); // 12-bit ADC (0 - 4095)
 
-    initMPU();
+    if (!initMPU()) {
+        Serial.println("[SYS] WARNING: IMU initialization failed; check I2C wiring (SDA=6, SCL=7).");
+    }
     calibrateZeroTare();
 
     gpsSerial.begin(9600, SERIAL_8N1, GPS_RX_PIN, GPS_TX_PIN);
@@ -539,18 +577,31 @@ void loop() {
                         if (millis() - stateTimerStart >= STILLNESS_CONFIRMATION_MS) {
                             Serial.println("[CONFIRMED] Fall verified (1.5s stillness + unloading)!");
                             currentState = STATE_ALARM_DISPATCHED;
+                            stateTimerStart = millis();
                             startFallBeepPattern();
                             dispatchBlynkFallAlert();
                         }
                     } else {
                         Serial.println("[REJECTED] Motion/weight-bearing resumed. Returning to Normal.");
                         currentState = STATE_MONITORING;
+                        buzzerMuted = false;
                     }
                     break;
 
                 case STATE_ALARM_DISPATCHED:
-                    // Refresh cloud alert if cooldown elapsed while still in alarm state
-                    dispatchBlynkFallAlert();
+                    if (currentPressure > (standing_total_baseline * 0.50f)) {
+                        if (millis() - stateTimerStart >= ALERT_COOLDOWN_MS) {
+                            Serial.println("[RECOVERED] Weight-bearing resumed. Auto-rearming -> STATE_MONITORING.");
+                            currentState = STATE_MONITORING;
+                            windowHistory[0] = 0;
+                            windowHistory[1] = 0;
+                            windowHistory[2] = 0;
+                            buzzerMuted = false;
+                        }
+                    } else {
+                        // Only re-dispatch while unloaded (<= 50% standing baseline)
+                        dispatchBlynkFallAlert();
+                    }
                     break;
             }
         }
