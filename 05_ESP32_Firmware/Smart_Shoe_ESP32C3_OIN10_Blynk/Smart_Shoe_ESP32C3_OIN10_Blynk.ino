@@ -252,7 +252,8 @@ BLYNK_WRITE(V7) {
                 Blynk.virtualWrite(V5, getSystemStatusString());
             }
         } else {
-            Serial.println("[BLYNK] V7 OFF: Manual buzzer disabled (buzzerMuted=true).");
+            Serial.printf("[BLYNK] V7 OFF: Manual buzzer disabled (buzzerMuted=%s).\n",
+                          buzzerMuted ? "true" : "false");
         }
     } else {
         manualBuzzerActive = true;
