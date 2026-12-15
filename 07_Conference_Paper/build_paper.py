@@ -23,13 +23,14 @@ OUT_PATH = BASE_DIR / "Smart_Footwear_Fall_Detection_IEEE.docx"
 FIG1_PATH = BASE_DIR / "figures" / "fig1_system_architecture.png"
 FIG2_PATH = BASE_DIR / "figures" / "fig2_rtl_pipeline.png"
 FIG3_PATH = BASE_DIR / "figures" / "fig3_sisfall_benchmark.png"
+FIG4_PATH = BASE_DIR / "figures" / "fig4_hardware_prototype.png"
 
 AUTHORS = [
     ("Dr. N. Gireesh", "Professor,", "gireesh.n@mbu.asia"),
-    ("Tajuddin Mahammad Ashraf", "UG Scholar,", "ashraf@gmail.com"),
     ("Lagisetty Vidya Charan", "UG Scholar,", "lagisettyvidyacharan141205@gmail.com"),
-    ("Shaik Sufiyan", "UG Scholar,", "sufiyanshaik@gmail.com"),
     ("Kummara Nandakishor", "UG Scholar,", "nandakishor@gmail.com"),
+    ("Tajuddin Mahammad Ashraf", "UG Scholar,", "ashraf@gmail.com"),
+    ("Shaik Sufiyan", "UG Scholar,", "sufiyanshaik@gmail.com"),
 ]
 
 
@@ -776,8 +777,14 @@ def build():
     add_body_p(
         doc,
         "On embedded microcontrollers, single-window decision tree evaluation runs well under 50 µs on single-core ESP32-C3 hardware (and under 15 µs in dual-core ESP32 profiling), leaving "
-        "ample headroom inside the 20 ms acquisition loop for 1 Hz Blynk telemetry and NMEA GPS decoding. Bench functional checks on the ESP32-C3 Super Mini prototype verified stable 50 Hz "
-        "micros() circular buffering without Wi-Fi starvation, clean V5 state transitions, 3 × 300 ms active-low GPIO 4 beeps, V7 mute/reset sync, and Google Maps alert links."
+        "ample headroom inside the 20 ms acquisition loop for 1 Hz Blynk telemetry and NMEA GPS decoding. Bench functional checks on the assembled 3D-printed smart footwear prototype (Fig. 4) "
+        "verified stable 50 Hz micros() circular buffering without Wi-Fi starvation, clean V5 state transitions, 3 × 300 ms active-low GPIO 4 beeps, V7 mute/reset sync, and Google Maps alert links."
+    )
+
+    insert_col_figure(
+        doc, FIG4_PATH,
+        "Assembled physical smart footwear hardware prototype showing the 3D-printed shoe footbed with heel FSR (left) and exposed sole cavity housing the toe, midfoot, and forefoot FSRs, voltage-divider wiring, NEO-6M GPS antenna, power switch, USB-C LiPo charger, and ESP32-C3/IMU/buzzer bay (right).",
+        width_in=2.62,
     )
     add_body_p(
         doc,
