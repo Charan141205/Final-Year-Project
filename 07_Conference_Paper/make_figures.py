@@ -68,11 +68,11 @@ def make_fig1():
     # Left: Sensors (ordered cleanly to match targets on right without crossing)
     draw_box(ax, 0.35, 3.40, 2.45, 1.05,
              "4× Plantar FSR Array",
-             "ADC1 GPIOs 3, 0, 2, 1 (10-bit)\nHeel, Midfoot 1/2, Toe + Zero-Tare",
+             "ADC1 GPIOs 0, 1, 3, 2 (12-bit)\nHeel, Mid, Fore, Toe + Zero-Tare",
              fc="#EBF3FA", ec="#1F4E79")
     draw_box(ax, 0.35, 2.00, 2.45, 1.05,
              "6-DOF IMU (MPU6050/6500)",
-             "I²C 400 kHz (SDA 6, SCL 7)\nAccel ±16 g | Gyro ±2000°/s",
+             "I²C 100 kHz (SDA 6, SCL 7)\nAccel ±16 g | Gyro ±2000°/s",
              fc="#EBF3FA", ec="#1F4E79")
     draw_box(ax, 0.35, 0.55, 2.45, 1.05,
              "NEO-6M GNSS Receiver",
@@ -82,7 +82,7 @@ def make_fig1():
     # Center: ESP32-C3 & Processing Pipeline
     draw_box(ax, 3.57, 3.40, 3.26, 1.05,
              "ESP32-C3 Super Mini Acquisition",
-             "50 Hz Hardware Timer ISR (20 ms)\nWi-Fi STA (8.5 dBm TX Power Fix)",
+             "50 Hz micros() Loop (20 ms)\nWi-Fi STA (8.5 dBm TX Power Cap)",
              fc="#FFF8E7", ec="#B7791F")
     draw_box(ax, 3.57, 2.12, 3.26, 1.00,
              "OIN-10 Extraction & Fusion",
@@ -90,21 +90,21 @@ def make_fig1():
              fc="#EBF3FA", ec="#1F4E79")
     draw_box(ax, 3.57, 0.85, 3.26, 1.00,
              "Dual-Path & Temporal Verifier",
-             "Decision Tree (≤50 µs / 1.81 µs RTL)\n2-of-3 Filter + 1.5 s Stillness Check",
+             "Depth-5 OIN-10 Tree (1.81 µs RTL)\n2-of-3 Filter + 1.5 s Stillness Check",
              fc="#E8EEF5", ec="#1F4E79")
 
     # Right: Outputs (ordered cleanly: Telemetry top, Buzzer middle, Cloud Alert bottom)
     draw_box(ax, 7.65, 3.40, 2.80, 1.05,
              "Blynk IoT Cloud Telemetry",
-             "V0–V3 FSRs | V4 G-Force | V5 Status\nV6 Maps Link | V7 Remote Cancel",
+             "V0–V3 (Heel, Mid, Toe, Fore) | V4 G\nV5 Status | V6 Maps | V7 Mute/Reset",
              fc="#EDF7ED", ec="#2E7D32")
     draw_box(ax, 7.65, 2.00, 2.80, 1.05,
              "Active-Low Buzzer Alert",
-             "GPIO 4 (LOW = ON, HIGH = OFF)\n30 s Countdown (Offline Safe)",
+             "GPIO 4 (LOW = ON, HIGH = OFF)\n3 × 300 ms Beeps + Auto-Rearm",
              fc="#FDECEA", ec="#B71C1C")
     draw_box(ax, 7.65, 0.55, 2.80, 1.05,
              "Cloud Emergency Dispatch",
-             "Blynk.logEvent(\"fall_alert\")\nPeak G-Force + GPS Maps URL",
+             "Blynk.logEvent(\"fall_alert\")\nPeak G-Force + Maps URL (15 s)",
              fc="#FDECEA", ec="#B71C1C")
 
     # Non-crossing orthogonal arrows
@@ -117,7 +117,7 @@ def make_fig1():
     draw_orth_arrow(ax, [(2.80, 0.82), (3.20, 0.82), (3.20, 0.20), (9.05, 0.20), (9.05, 0.55)],
                     "GPS Fix", 6.10, 0.20)
     draw_arrow(ax, 6.83, 3.92, 7.65, 3.92, "1 Hz", 7.24, 4.08)
-    draw_orth_arrow(ax, [(6.83, 1.52), (7.25, 1.52), (7.25, 2.52), (7.65, 2.52)], "30 s", 7.25, 2.02)
+    draw_orth_arrow(ax, [(6.83, 1.52), (7.25, 1.52), (7.25, 2.52), (7.65, 2.52)], "Beep", 7.25, 2.02)
     draw_orth_arrow(ax, [(6.83, 1.10), (7.65, 1.10)], "Fall", 7.24, 1.24)
 
     plt.tight_layout(pad=0.2)
